@@ -11,3 +11,4 @@ expect(getPublicKey).type.toBe<(options?: GetPublicKeyOptions) => Promise<string
 expect(cache).type.toBe<Cache<string, JWK>>()
 expect(staleCache).type.toBe<Cache<string, JWK>>()
 expect({ dispatcher: undici.getGlobalDispatcher() }).type.toBeAssignableTo<GetJwksOptions['fetchOptions']>()
+expect({ timeout: 5000 }).type.toBeAssignableTo<GetJwksOptions>()

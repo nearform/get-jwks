@@ -336,4 +336,53 @@ describe('timeout', () => {
     await getJwks.getJwk({ domain, alg, kid })
     t.assert.equal(timeout, 10000)
   })
+
+  test('a timeout of 0 falls back to 5 seconds', async t => {
+    const getJwks = buildGetJwks({ timeout: 0, fetchOptions: { timeout: 0 } })
+    await getJwks.getJwk({ domain, alg, kid })
+    t.assert.equal(timeout, 5000)
+  })
+
+  describe('when the response takes 500ms', () => {
+    beforeEach(() => {
+      global.fetch = (url, options) =>
+        new Promise((resolve, reject) => {
+          options.signal?.addEventListener('abort', () =>
+            reject(options.signal.reason),
+          )
+          setTimeout(resolve, 500, {
+            ok: true,
+            json: () => Promise.resolve(jwks),
+          })
+        })
+    })
+
+    test('rejects if it takes longer than the timeout', async t => {
+      const getJwks = buildGetJwks({ timeout: 50 })
+
+      await t.assert.rejects(getJwks.getJwk({ domain, alg, kid }), {
+        name: 'TimeoutError',
+      })
+    })
+
+    test('resolves if it takes less than the timeout', async t => {
+      const getJwks = buildGetJwks({ timeout: 2000 })
+
+      const jwk = await getJwks.getJwk({ domain, alg, kid })
+
+      t.assert.deepEqual(jwk, jwks.keys[0])
+    })
+
+    test('rejects if the signal passed in fetchOptions is aborted', async t => {
+      const controller = new AbortController()
+      const getJwks = buildGetJwks({
+        fetchOptions: { signal: controller.signal },
+      })
+
+      const promise = getJwks.getJwk({ domain, alg, kid })
+      controller.abort()
+
+      await t.assert.rejects(promise, { name: 'AbortError' })
+    })
+  })
 })

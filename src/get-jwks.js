@@ -26,7 +26,9 @@ function buildGetJwks(options = {}) {
   const jwksPath = options.jwksPath
     ? ensureNoLeadingSlash(options.jwksPath)
     : false
-  const fetchOptions = { timeout: FIVE_SECONDS, ...options.fetchOptions }
+  const timeout =
+    options.timeout || options.fetchOptions?.timeout || FIVE_SECONDS
+  const fetchOptions = { ...options.fetchOptions, timeout }
   const staleCache = new LRUCache({ max: max * 2, ttl })
   const cache = new LRUCache({
     max,
@@ -39,10 +41,28 @@ function buildGetJwks(options = {}) {
     return encodedKeyParts.join(CACHE_KEY_DELIMITER)
   }
 
+  // fetch has no timeout option, each request gets its own abort signal
+  function buildFetchOptions() {
+    const timeoutSignal = AbortSignal.timeout(timeout)
+
+    if (!fetchOptions.signal) {
+      return { ...fetchOptions, signal: timeoutSignal }
+    }
+
+    // Node.js 20 can garbage collect a timeout signal that is only referenced
+    // by AbortSignal.any, a listener keeps it alive until it fires
+    timeoutSignal.addEventListener('abort', () => {}, { once: true })
+
+    return {
+      ...fetchOptions,
+      signal: AbortSignal.any([fetchOptions.signal, timeoutSignal]),
+    }
+  }
+
   async function getJwksUri(normalizedDomain) {
     const response = await fetch(
       `${normalizedDomain}.well-known/openid-configuration`,
-      fetchOptions,
+      buildFetchOptions(),
     )
     const body = await response.json()
 
@@ -112,7 +132,7 @@ function buildGetJwks(options = {}) {
       ? await getJwksUri(normalizedDomain)
       : `${normalizedDomain}.well-known/jwks.json`
 
-    const response = await fetch(jwksUri, fetchOptions)
+    const response = await fetch(jwksUri, buildFetchOptions())
     const body = await response.json()
 
     if (!response.ok) {

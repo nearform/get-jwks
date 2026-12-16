@@ -73,4 +73,20 @@ describe('timeout', () => {
     await getJwks.getJwksUri(domain)
     t.assert.equal(timeout, 10000)
   })
+
+  test('rejects if the request takes longer than the timeout', async t => {
+    global.fetch = (url, options) =>
+      new Promise((resolve, reject) => {
+        options.signal?.addEventListener('abort', () =>
+          reject(options.signal.reason),
+        )
+        setTimeout(resolve, 500, {
+          ok: true,
+          json: () => Promise.resolve({ jwks_uri: 'http://localhost' }),
+        })
+      })
+    const getJwks = buildGetJwks({ timeout: 50 })
+
+    await t.assert.rejects(getJwks.getJwksUri(domain), { name: 'TimeoutError' })
+  })
 })
