@@ -22,11 +22,10 @@ type GetJwks = {
 type GetJwksOptions = {
   max?: number
   ttl?: number
-  timeout?: number
   issuersWhitelist?: string[]
   providerDiscovery?: boolean
   jwksPath?: string
-  fetchOptions?: undici.RequestInit
+  fetchOptions?: undici.RequestInit & { timeout?: number }
 }
 
 declare namespace buildGetJwks {
