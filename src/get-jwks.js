@@ -26,7 +26,10 @@ function buildGetJwks(options = {}) {
   const jwksPath = options.jwksPath
     ? ensureNoLeadingSlash(options.jwksPath)
     : false
-  const fetchOptions = { timeout: FIVE_SECONDS, ...options.fetchOptions }
+  // timeout is not part of RequestInit, it is kept out of what fetch receives
+  const { timeout: configuredTimeout, ...fetchOptions } =
+    options.fetchOptions || {}
+  const timeout = configuredTimeout || FIVE_SECONDS
   const staleCache = new LRUCache({ max: max * 2, ttl })
   const cache = new LRUCache({
     max,
@@ -39,12 +42,55 @@ function buildGetJwks(options = {}) {
     return encodedKeyParts.join(CACHE_KEY_DELIMITER)
   }
 
-  async function getJwksUri(normalizedDomain) {
-    const response = await fetch(
-      `${normalizedDomain}.well-known/openid-configuration`,
-      fetchOptions,
-    )
-    const body = await response.json()
+  // fetch has no timeout option. The deadline is a timeout signal shared by
+  // the requests of one retrieval; a signal passed in fetchOptions aborts the
+  // request as well, whichever fires first
+  function buildRequestSignal(deadline) {
+    const userSignal = fetchOptions.signal
+
+    if (!userSignal) {
+      return { signal: deadline, cleanup: () => {} }
+    }
+
+    const controller = new AbortController()
+    const onUserAbort = () => controller.abort(userSignal.reason)
+    const onDeadline = () => controller.abort(deadline.reason)
+
+    if (userSignal.aborted) {
+      onUserAbort()
+    } else if (deadline.aborted) {
+      onDeadline()
+    } else {
+      userSignal.addEventListener('abort', onUserAbort, { once: true })
+      deadline.addEventListener('abort', onDeadline, { once: true })
+    }
+
+    return {
+      signal: controller.signal,
+      cleanup: () => {
+        userSignal.removeEventListener('abort', onUserAbort)
+        deadline.removeEventListener('abort', onDeadline)
+      },
+    }
+  }
+
+  async function getJwksUri(
+    normalizedDomain,
+    deadline = AbortSignal.timeout(timeout),
+  ) {
+    const { signal, cleanup } = buildRequestSignal(deadline)
+    let response
+    let body
+
+    try {
+      response = await fetch(
+        `${normalizedDomain}.well-known/openid-configuration`,
+        { ...fetchOptions, signal },
+      )
+      body = await response.json()
+    } finally {
+      cleanup()
+    }
 
     if (!response.ok) {
       throw new GetJwksError(errorCode.OPENID_CONFIGURATION_REQUEST_FAILED, {
@@ -106,14 +152,24 @@ function buildGetJwks(options = {}) {
   }
 
   async function retrieveJwk(normalizedDomain, alg, kid) {
+    // one deadline for the discovery request and the JWKS request
+    const deadline = AbortSignal.timeout(timeout)
     const jwksUri = jwksPath
       ? normalizedDomain + jwksPath
       : providerDiscovery
-      ? await getJwksUri(normalizedDomain)
+      ? await getJwksUri(normalizedDomain, deadline)
       : `${normalizedDomain}.well-known/jwks.json`
 
-    const response = await fetch(jwksUri, fetchOptions)
-    const body = await response.json()
+    const { signal, cleanup } = buildRequestSignal(deadline)
+    let response
+    let body
+
+    try {
+      response = await fetch(jwksUri, { ...fetchOptions, signal })
+      body = await response.json()
+    } finally {
+      cleanup()
+    }
 
     if (!response.ok) {
       throw new GetJwksError(errorCode.JWKS_REQUEST_FAILED, {

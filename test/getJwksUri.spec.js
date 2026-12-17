@@ -50,27 +50,64 @@ test(
 )
 
 describe('timeout', () => {
-  let timeout
+  let originalFetch
 
   beforeEach(() => {
-    global.fetch = (url, options) => {
-      timeout = options.timeout
-      return Promise.resolve({
+    originalFetch = global.fetch
+    global.fetch = () =>
+      Promise.resolve({
         ok: true,
-        json: () => Promise.resolve({ jwks_uri: 'http://localhost' })
+        json: () => Promise.resolve({ jwks_uri: 'http://localhost' }),
       })
-    }
+  })
+
+  afterEach(() => {
+    global.fetch = originalFetch
   })
 
   test('timeout defaults to 5 seconds', async t => {
+    const timeoutSignal = t.mock.method(AbortSignal, 'timeout')
     const getJwks = buildGetJwks()
     await getJwks.getJwksUri(domain)
-    t.assert.equal(timeout, 5000)
+    t.assert.deepStrictEqual(
+      timeoutSignal.mock.calls.map(call => call.arguments),
+      [[5000]],
+    )
   })
 
   test('ensures that timeout is set to 10 seconds', async t => {
-    const getJwks = buildGetJwks({fetchOptions: {timeout: 10000 }})
+    const timeoutSignal = t.mock.method(AbortSignal, 'timeout')
+    const getJwks = buildGetJwks({ fetchOptions: { timeout: 10000 } })
     await getJwks.getJwksUri(domain)
-    t.assert.equal(timeout, 10000)
+    t.assert.deepStrictEqual(
+      timeoutSignal.mock.calls.map(call => call.arguments),
+      [[10000]],
+    )
+  })
+
+  test('rejects if the request takes longer than the timeout', async t => {
+    global.fetch = slowFetch(() => ({ jwks_uri: 'http://localhost' }))
+    const getJwks = buildGetJwks({ fetchOptions: { timeout: 50 } })
+
+    await t.assert.rejects(getJwks.getJwksUri(domain), { name: 'TimeoutError' })
   })
 })
+
+// like fetch, it stops when the signal aborts
+function slowFetch(bodyFor, delay = 500) {
+  return (url, options) =>
+    new Promise((resolve, reject) => {
+      const timer = setTimeout(resolve, delay, {
+        ok: true,
+        json: () => Promise.resolve(bodyFor(url)),
+      })
+      options.signal?.addEventListener(
+        'abort',
+        () => {
+          clearTimeout(timer)
+          reject(options.signal.reason)
+        },
+        { once: true },
+      )
+    })
+}
