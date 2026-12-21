@@ -44,7 +44,7 @@
     "nock": "^v15.0.7",
     "prettier": "^3.5.3",
     "sinon": "^22.0.0",
-    "tstyche": "^7.1.0",
+    "tstyche": "^8.0.0",
     "typescript": "^7.0.2"
   }
 }
