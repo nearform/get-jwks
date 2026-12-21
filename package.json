@@ -29,7 +29,7 @@
   },
   "homepage": "https://github.com/nearform/get-jwks#readme",
   "dependencies": {
-    "jwk-to-pem": "^2.0.7",
+    "jwk-to-pem": "^3.0.0",
     "lru-cache": "^11.1.0"
   },
   "devDependencies": {
