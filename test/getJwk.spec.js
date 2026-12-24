@@ -361,6 +361,24 @@ describe('timeout', () => {
     )
   })
 
+  for (const [timeout, expected] of [
+    ['5000', 5000],
+    [2500.5, 2501],
+    [Infinity, 2 ** 31 - 1],
+    [3e9, 2 ** 31 - 1],
+    [-1, 5000],
+  ]) {
+    test(`a timeout of ${timeout} waits for ${expected}ms`, async t => {
+      const timeoutSignal = t.mock.method(AbortSignal, 'timeout')
+      const getJwks = buildGetJwks({ fetchOptions: { timeout } })
+      await getJwks.getJwk({ domain, alg, kid })
+      t.assert.deepStrictEqual(
+        timeoutSignal.mock.calls.map(call => call.arguments),
+        [[expected]],
+      )
+    })
+  }
+
   test('does not pass timeout to fetch', async t => {
     const getJwks = buildGetJwks({
       fetchOptions: { timeout: 10000, headers: { accept: 'application/json' } },

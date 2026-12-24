@@ -7,6 +7,7 @@ const { errorCode, GetJwksError } = require('./error')
 
 const ONE_MINUTE = 60 * 1000
 const FIVE_SECONDS = 5 * 1000
+const MAX_TIMEOUT = 2 ** 31 - 1
 const CACHE_KEY_DELIMITER = ':'
 
 function ensureTrailingSlash(domain) {
@@ -29,7 +30,11 @@ function buildGetJwks(options = {}) {
   // timeout is not part of RequestInit, it is kept out of what fetch receives
   const { timeout: configuredTimeout, ...fetchOptions } =
     options.fetchOptions || {}
-  const timeout = configuredTimeout || FIVE_SECONDS
+  // AbortSignal.timeout only takes an integer, and fires at once above MAX_TIMEOUT
+  const timeout =
+    configuredTimeout > 0
+      ? Math.min(Math.ceil(configuredTimeout), MAX_TIMEOUT)
+      : FIVE_SECONDS
   const staleCache = new LRUCache({ max: max * 2, ttl })
   const cache = new LRUCache({
     max,
