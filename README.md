@@ -20,13 +20,13 @@ const buildGetJwks = require('get-jwks')
 const getJwks = buildGetJwks({
   max: 100,
   ttl: 60 * 1000,
-  timeout: 5000,
   issuersWhitelist: ['https://example.com'],
   checkIssuer: issuer => {
     return issuer === 'https://example.com'
   },
   providerDiscovery: false,
   fetchOptions: {
+    timeout: 5000,
     headers: {
       'Content-Type': 'application/json'
     }
@@ -36,13 +36,12 @@ const getJwks = buildGetJwks({
 
 - `max`: Max items to hold in cache. Defaults to 100.
 - `ttl`: Milliseconds an item will remain in cache. Defaults to 60s.
-- `timeout`: Specifies how long it should wait to retrieve a JWK before it fails. The time is set in milliseconds. Defaults to 5s.
 - `issuersWhitelist`: Array of allowed issuers. By default all issuers are allowed.
 - `allowedDomains`: This has been **deprecated** and replaced with `issuersWhitelist`.
 - `checkIssuer`: Optional user defined function to validate a token's domain.
 - `providerDiscovery`: Indicates if the Provider Configuration Information is used to automatically get the jwks_uri from the [OpenID Provider Discovery Endpoint](https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderConfig). This endpoint is exposing the [Provider Metadata](https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata). With this flag set to true the domain will be treated as the OpenID Issuer which is the iss property in the token. Defaults to false. Ignored if jwksPath is specified.
 - `jwksPath`: Specify a relative path to the jwks_uri. Example `/otherdir/jwks.json`. Takes precedence over providerDiscovery. Optional.
-- `fetchOptions`: The custom [RequestInit](https://github.com/nodejs/undici/blob/c29be3b62702642d2ab505502e740d3212ed4b25/types/fetch.d.ts#L121) used to instrument `fetch`. Optional.
+- `fetchOptions`: The custom [RequestInit](https://github.com/nodejs/undici/blob/c29be3b62702642d2ab505502e740d3212ed4b25/types/fetch.d.ts#L121) used to instrument `fetch`. Optional. It also accepts `timeout`: how long, in milliseconds, it should wait to retrieve a JWK before it fails, including the provider discovery request when `providerDiscovery` is set. Defaults to 5s, which is also used when it is not greater than `0`. When `fetchOptions.signal` is set, the retrieval is aborted by whichever fires first: the timeout or that signal.
 
 > `max` and `ttl` are provided to [lru-cache](https://www.npmjs.com/package/lru-cache).
 

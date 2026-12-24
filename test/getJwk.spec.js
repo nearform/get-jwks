@@ -313,27 +313,193 @@ describe('timeout', () => {
   const domain = 'https://example.com'
   const [{ alg, kid }] = jwks.keys
 
-  let timeout
+  let originalFetch
+  let fetchOptions
 
   beforeEach(() => {
+    originalFetch = global.fetch
     global.fetch = (url, options) => {
-      timeout = options.timeout
+      fetchOptions = options
       return Promise.resolve({
         ok: true,
-        json: () => Promise.resolve(jwks)
+        json: () => Promise.resolve(jwks),
       })
     }
   })
 
+  afterEach(() => {
+    global.fetch = originalFetch
+  })
+
   test('timeout defaults to 5 seconds', async t => {
+    const timeoutSignal = t.mock.method(AbortSignal, 'timeout')
     const getJwks = buildGetJwks()
     await getJwks.getJwk({ domain, alg, kid })
-    t.assert.equal(timeout, 5000)
+    t.assert.deepStrictEqual(
+      timeoutSignal.mock.calls.map(call => call.arguments),
+      [[5000]],
+    )
   })
 
   test('ensures that timeout is set to 10 seconds', async t => {
+    const timeoutSignal = t.mock.method(AbortSignal, 'timeout')
     const getJwks = buildGetJwks({ fetchOptions: { timeout: 10000 } })
     await getJwks.getJwk({ domain, alg, kid })
-    t.assert.equal(timeout, 10000)
+    t.assert.deepStrictEqual(
+      timeoutSignal.mock.calls.map(call => call.arguments),
+      [[10000]],
+    )
+  })
+
+  test('a timeout of 0 falls back to 5 seconds', async t => {
+    const timeoutSignal = t.mock.method(AbortSignal, 'timeout')
+    const getJwks = buildGetJwks({ fetchOptions: { timeout: 0 } })
+    await getJwks.getJwk({ domain, alg, kid })
+    t.assert.deepStrictEqual(
+      timeoutSignal.mock.calls.map(call => call.arguments),
+      [[5000]],
+    )
+  })
+
+  for (const [timeout, expected] of [
+    ['5000', 5000],
+    [2500.5, 2501],
+    [Infinity, 2 ** 31 - 1],
+    [3e9, 2 ** 31 - 1],
+    [-1, 5000],
+  ]) {
+    test(`a timeout of ${timeout} waits for ${expected}ms`, async t => {
+      const timeoutSignal = t.mock.method(AbortSignal, 'timeout')
+      const getJwks = buildGetJwks({ fetchOptions: { timeout } })
+      await getJwks.getJwk({ domain, alg, kid })
+      t.assert.deepStrictEqual(
+        timeoutSignal.mock.calls.map(call => call.arguments),
+        [[expected]],
+      )
+    })
+  }
+
+  test('does not pass timeout to fetch', async t => {
+    const getJwks = buildGetJwks({
+      fetchOptions: { timeout: 10000, headers: { accept: 'application/json' } },
+    })
+    await getJwks.getJwk({ domain, alg, kid })
+    t.assert.strictEqual('timeout' in fetchOptions, false)
+    t.assert.deepStrictEqual(fetchOptions.headers, {
+      accept: 'application/json',
+    })
+  })
+
+  describe('when the response takes 500ms', () => {
+    beforeEach(() => {
+      global.fetch = slowFetch(() => jwks)
+    })
+
+    test('applies fetchOptions.timeout to the request', async t => {
+      const getJwks = buildGetJwks({ fetchOptions: { timeout: 50 } })
+
+      await t.assert.rejects(getJwks.getJwk({ domain, alg, kid }), {
+        name: 'TimeoutError',
+      })
+    })
+
+    test('resolves if it takes less than the timeout', async t => {
+      const getJwks = buildGetJwks({ fetchOptions: { timeout: 2000 } })
+
+      const jwk = await getJwks.getJwk({ domain, alg, kid })
+
+      t.assert.deepEqual(jwk, jwks.keys[0])
+    })
+
+    test('rejects with TimeoutError when a user signal and timeout are both set', async t => {
+      const controller = new AbortController()
+      const getJwks = buildGetJwks({
+        fetchOptions: { timeout: 50, signal: controller.signal },
+      })
+
+      await t.assert.rejects(getJwks.getJwk({ domain, alg, kid }), {
+        name: 'TimeoutError',
+      })
+    })
+
+    test('rejects if the signal passed in fetchOptions is aborted', async t => {
+      const controller = new AbortController()
+      const getJwks = buildGetJwks({
+        fetchOptions: { signal: controller.signal },
+      })
+
+      const promise = getJwks.getJwk({ domain, alg, kid })
+      controller.abort()
+
+      await t.assert.rejects(promise, { name: 'AbortError' })
+    })
+
+    test('rejects if the signal passed in fetchOptions is already aborted', async t => {
+      global.fetch = (url, options) =>
+        options.signal.aborted
+          ? Promise.reject(options.signal.reason)
+          : Promise.resolve({ ok: true, json: () => Promise.resolve(jwks) })
+      const getJwks = buildGetJwks({
+        fetchOptions: { signal: AbortSignal.abort() },
+      })
+
+      await t.assert.rejects(getJwks.getJwk({ domain, alg, kid }), {
+        name: 'AbortError',
+      })
+    })
+
+    test('stops listening to the signal passed in fetchOptions when the request ends', async t => {
+      const controller = new AbortController()
+      const removeEventListener = t.mock.method(
+        controller.signal,
+        'removeEventListener',
+      )
+      const getJwks = buildGetJwks({
+        fetchOptions: { timeout: 2000, signal: controller.signal },
+      })
+
+      await getJwks.getJwk({ domain, alg, kid })
+
+      t.assert.strictEqual(removeEventListener.mock.callCount(), 1)
+      t.assert.strictEqual(removeEventListener.mock.calls[0].arguments[0], 'abort')
+    })
+  })
+
+  test('the timeout covers the provider discovery request and the JWKS request together', async t => {
+    // each request takes 300ms: 600ms in all, with a timeout of 400ms
+    global.fetch = slowFetch(
+      url =>
+        url.endsWith('.well-known/openid-configuration')
+          ? { jwks_uri: 'https://example.com/keys' }
+          : jwks,
+      300,
+    )
+    const getJwks = buildGetJwks({
+      providerDiscovery: true,
+      fetchOptions: { timeout: 400 },
+    })
+
+    await t.assert.rejects(getJwks.getJwk({ domain, alg, kid }), {
+      name: 'TimeoutError',
+    })
   })
 })
+
+// like fetch, it stops when the signal aborts
+function slowFetch(bodyFor, delay = 500) {
+  return (url, options) =>
+    new Promise((resolve, reject) => {
+      const timer = setTimeout(resolve, delay, {
+        ok: true,
+        json: () => Promise.resolve(bodyFor(url)),
+      })
+      options.signal?.addEventListener(
+        'abort',
+        () => {
+          clearTimeout(timer)
+          reject(options.signal.reason)
+        },
+        { once: true },
+      )
+    })
+}
