@@ -26,6 +26,7 @@ type GetJwksOptions = {
   providerDiscovery?: boolean
   jwksPath?: string
   fetchOptions?: undici.RequestInit
+  fetch?: (input: string, init: any) => Promise<{ ok: boolean; json(): Promise<unknown> }>
 }
 
 declare namespace buildGetJwks {

@@ -2,6 +2,7 @@ import { expect } from 'tstyche'
 import Cache from '../../src/cache'
 import buildGetJwks, { GetJwksOptions, GetPublicKeyOptions, JWK, JWKSignature } from '../../src/get-jwks'
 import * as undici from "undici-types";
+import { fetch as undiciFetch } from "undici";
 
 const { getPublicKey, getJwk, getJwksUri, cache, staleCache } = buildGetJwks()
 
@@ -11,3 +12,5 @@ expect(getPublicKey).type.toBe<(options?: GetPublicKeyOptions) => Promise<string
 expect(cache).type.toBe<Cache<string, JWK>>()
 expect(staleCache).type.toBe<Cache<string, JWK>>()
 expect({ dispatcher: undici.getGlobalDispatcher() }).type.toBeAssignableTo<GetJwksOptions['fetchOptions']>()
+expect(fetch).type.toBeAssignableTo<GetJwksOptions['fetch']>()
+expect(undiciFetch).type.toBeAssignableTo<GetJwksOptions['fetch']>()

@@ -43,8 +43,26 @@ const getJwks = buildGetJwks({
 - `providerDiscovery`: Indicates if the Provider Configuration Information is used to automatically get the jwks_uri from the [OpenID Provider Discovery Endpoint](https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderConfig). This endpoint is exposing the [Provider Metadata](https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata). With this flag set to true the domain will be treated as the OpenID Issuer which is the iss property in the token. Defaults to false. Ignored if jwksPath is specified.
 - `jwksPath`: Specify a relative path to the jwks_uri. Example `/otherdir/jwks.json`. Takes precedence over providerDiscovery. Optional.
 - `fetchOptions`: The custom [RequestInit](https://github.com/nodejs/undici/blob/c29be3b62702642d2ab505502e740d3212ed4b25/types/fetch.d.ts#L121) used to instrument `fetch`. Optional.
+- `fetch`: The function the requests are made with, called with the URL and `fetchOptions`. Defaults to the global `fetch`. Optional.
 
 > `max` and `ttl` are provided to [lru-cache](https://www.npmjs.com/package/lru-cache).
+
+### A fetch of your own
+
+The requests are made with the global `fetch`, and `fetchOptions.dispatcher` is handed to it. The global `fetch` of Node.js before 26 takes a dispatcher of the undici it bundles, so a dispatcher of a newer undici either fails there or, wrapped in its `Dispatcher1Wrapper`, is held to HTTP/1.1. An issuer that only speaks HTTP/2, such as a ZITADEL instance behind a proxy that answers HTTP/1.1 with an error, then cannot be reached.
+
+Pass the `fetch` of the same undici as the dispatcher, and the two always match:
+
+```js
+const { Agent, fetch } = require('undici')
+const buildGetJwks = require('get-jwks')
+
+const getJwks = buildGetJwks({
+  providerDiscovery: true,
+  fetch,
+  fetchOptions: { dispatcher: new Agent({ allowH2: true }) },
+})
+```
 
 ### getJwk
 
