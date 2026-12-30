@@ -27,6 +27,7 @@ function buildGetJwks(options = {}) {
     ? ensureNoLeadingSlash(options.jwksPath)
     : false
   const fetchOptions = { timeout: FIVE_SECONDS, ...options.fetchOptions }
+  const fetchImpl = options.fetch
   const staleCache = new LRUCache({ max: max * 2, ttl })
   const cache = new LRUCache({
     max,
@@ -39,10 +40,13 @@ function buildGetJwks(options = {}) {
     return encodedKeyParts.join(CACHE_KEY_DELIMITER)
   }
 
+  function request(url) {
+    return (fetchImpl || fetch)(url, fetchOptions)
+  }
+
   async function getJwksUri(normalizedDomain) {
-    const response = await fetch(
+    const response = await request(
       `${normalizedDomain}.well-known/openid-configuration`,
-      fetchOptions,
     )
     const body = await response.json()
 
@@ -112,7 +116,7 @@ function buildGetJwks(options = {}) {
       ? await getJwksUri(normalizedDomain)
       : `${normalizedDomain}.well-known/jwks.json`
 
-    const response = await fetch(jwksUri, fetchOptions)
+    const response = await request(jwksUri)
     const body = await response.json()
 
     if (!response.ok) {

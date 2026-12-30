@@ -45,6 +45,7 @@
     "prettier": "^3.5.3",
     "sinon": "^22.0.0",
     "tstyche": "^7.1.0",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "undici": "^8.14.1"
   }
 }
